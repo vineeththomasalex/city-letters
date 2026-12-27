@@ -1,0 +1,11 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+*.log
+*.local
+*.tsbuildinfo
+.DS_Store
+.vscode/
+.playwright-mcp/
+.impeccable/

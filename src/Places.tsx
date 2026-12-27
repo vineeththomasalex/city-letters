@@ -1,39 +1,41 @@
 import { useEffect, useRef, useState } from 'react';
-import { names } from './data.ts';
+import { createModelWorker, names } from './data.ts';
 import { label, percent, title } from './display.ts';
 import { boundary, type CityModel, type Route, type Step } from './model.ts';
 import type { Ranking, Request } from './rank.worker.ts';
 
 type Query = { prefix: string; mask: number; model: CityModel };
 type Follow = (name: string, done?: boolean) => void;
+type Result = Query & ({ ranking: Ranking; error?: never } | { error: string; ranking?: never });
 
-function useRanking({ prefix, mask, model }: Query) {
+export function useRanking({ prefix, mask, model }: Query, enabled: boolean) {
   const worker = useRef<Worker | null>(null);
   const serial = useRef(0);
-  const [result, setResult] = useState<Query & { matches: string[]; error?: string }>();
+  const [result, setResult] = useState<Result>();
 
   useEffect(() => {
-    const instance = new Worker(new URL('./rank.worker.ts', import.meta.url), { type: 'module' });
+    if (!enabled) return;
+    const instance = createModelWorker();
     worker.current = instance;
     return () => instance.terminate();
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
     const instance = worker.current;
-    if (!prefix || !instance) return;
+    if (!enabled || !prefix || !instance) return;
     const id = ++serial.current;
     const matches = names.filter(name => name.startsWith(prefix));
     const timer = window.setTimeout(() => {
       instance.postMessage({ id, prefix, mask, weights: model.snapshot(), matches } satisfies Request);
     }, matches.length > 100 ? 80 : 0);
     instance.onmessage = ({ data }: MessageEvent<Ranking>) => {
-      if (data.id === id) setResult({ prefix, mask, model, matches: data.names });
+      if (data.id === id) setResult({ prefix, mask, model, ranking: data });
     };
-    instance.onerror = event => setResult({ prefix, mask, model, matches: [], error: event.message || 'Ranking stopped.' });
+    instance.onerror = event => setResult({ prefix, mask, model, error: event.message || 'Ranking stopped.' });
     return () => window.clearTimeout(timer);
-  }, [prefix, mask, model]);
+  }, [enabled, prefix, mask, model]);
 
-  if (result?.model === model && result.mask === mask && result.prefix === prefix) return result;
+  if (enabled && result?.model === model && result.mask === mask && result.prefix === prefix) return result;
 }
 
 type JourneyProps = { route: Route; prefix: string; follow: Follow; letters: Step[] };
@@ -79,15 +81,14 @@ function explain(prefix: string, winner: Route, other?: Route) {
   return 'The model doesn’t choose a destination first. It predicts one character, adds it to the input and predicts again.';
 }
 
-type PlacesProps = Query & { follow: Follow; letters: Step[]; invent: () => void };
+type PlacesProps = Query & { result?: Result; follow: Follow; letters: Step[]; invent: () => void };
 
-export function Places({ prefix, mask, model, follow, letters, invent }: PlacesProps) {
-  const result = useRanking({ prefix, mask, model });
+export function Places({ prefix, mask, model, result, follow, letters, invent }: PlacesProps) {
   const [comparison, setComparison] = useState('');
   if (!prefix) return <div className="message"><h2>Start with a letter</h2><p>Type a prefix above to compare places, or sample a first letter from the model.</p></div>;
   if (!result) return <div className="message" role="status">Scoring matching names…</div>;
-  if (result.error) return <div className="message" role="alert">Cannot rank names: {result.error} Reload the page to try again.</div>;
-  const [first, ...alternatives] = result.matches;
+  if (!result.ranking) return <div className="message" role="alert">Cannot rank names: {result.error} Reload the page to try again.</div>;
+  const [first, ...alternatives] = result.ranking.names;
   if (!first) {
     return <div className="message">
       <h2>No matches in this list</h2>
@@ -103,7 +104,7 @@ export function Places({ prefix, mask, model, follow, letters, invent }: PlacesP
       <div className="explanation">
         <h2>{other ? `${title(first)} ranks first` : title(first)}</h2>
         <p>{explain(prefix, winner, other)}</p>
-        <p>We score {result.matches.length === 1 ? 'the matching name' : `all ${result.matches.length} matches`} by multiplying the chances of each remaining character and <b>Stop</b>. These are exact ending probabilities, not shares of the list.</p>
+        <p>We score {alternatives.length === 0 ? 'the matching name' : `all ${result.ranking.names.length} matches`} by multiplying the chances of each remaining character and <b>Stop</b>. These are exact ending probabilities, not shares of the list.</p>
         {other && <label className="select-label">Compare with
           <select value={second} onChange={event => setComparison(event.target.value)}>
             {alternatives.map(name => <option key={name} value={name}>{title(name)}</option>)}

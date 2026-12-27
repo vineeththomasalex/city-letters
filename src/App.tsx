@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { finalPass, known, names } from './data.ts';
 import { label, percent, title } from './display.ts';
 import { allHeads, alphabet, boundary, contextSize, fold, nameLimit, type CityModel, type Step } from './model.ts';
-import { Places } from './Places.tsx';
+import { Places, useRanking } from './Places.tsx';
 import { Attention, Invent, Training } from './Experiments.tsx';
+import { Runtime } from './Runtime.tsx';
 
 const lessons = ['Whole names', 'Attention', 'Training', 'Invent names'];
 const examples = ['Lon', 'Con', 'Port', 'San'];
@@ -15,6 +16,7 @@ const icons = {
   plus: 'M5 12h14m-7-7v14',
   dice: 'M7 3h10q4 0 4 4v10q0 4-4 4H7q-4 0-4-4V7q0-4 4-4ZM8 8h.2M12 12h.2M16 16h.2',
   guide: 'M12 6c-3-2-6-2-10-1v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14',
+  runtime: 'M2 12h5l3-8 4 16 3-8h5',
 };
 
 function Icon({ name }: { name: keyof typeof icons }) {
@@ -70,12 +72,20 @@ export function App({ run }: { run: CityModel[] }) {
   const [pass, setPass] = useState(finalPass);
   const [playing, setPlaying] = useState(false);
   const [mask, setMask] = useState(allHeads);
+  const [runtimeOpen, setRuntimeOpen] = useState(false);
+  const runtimeToggle = useRef<HTMLButtonElement>(null);
   const guide = useRef<HTMLDetailsElement>(null);
   const start = useRef<HTMLInputElement>(null);
   const model = run[pass];
   const prefix = fold(text);
-  const prediction = model.predict(prefix, mask);
+  const { prediction, elapsed } = useMemo(() => {
+    const before = performance.now();
+    const prediction = model.predict(prefix, mask);
+    return { prediction, elapsed: performance.now() - before };
+  }, [model, prefix, mask]);
+  const result = useRanking({ prefix, mask, model }, lesson === 0);
   const [best] = prediction.letters;
+  const layout = runtimeOpen ? 'wrap with-runtime' : 'wrap';
 
   useEffect(() => {
     if (!playing) return;
@@ -135,9 +145,11 @@ export function App({ run }: { run: CityModel[] }) {
     <>
       <a className="skip" href="#name">Skip to the model</a>
       <header>
-        <div className="wrap header-inner">
+        <div className={`${layout} header-inner`}>
           <div className="brand"><img src={`${import.meta.env.BASE_URL}route.svg`} width="36" height="36" alt="" />City Letters</div>
           <div className="tools">
+            <button ref={runtimeToggle} className="quiet" aria-expanded={runtimeOpen} aria-controls={runtimeOpen ? 'runtime' : undefined}
+              onClick={() => setRuntimeOpen(!runtimeOpen)}><Icon name="runtime" /> Runtime</button>
             <button className="quiet" onClick={() => {
               if (guide.current) {
                 guide.current.open = true;
@@ -149,7 +161,7 @@ export function App({ run }: { run: CityModel[] }) {
           </div>
         </div>
       </header>
-      <main className="wrap">
+      <main className={layout}>
         <div className="intro">
           <div>
             <h1>What comes next?</h1>
@@ -216,12 +228,16 @@ export function App({ run }: { run: CityModel[] }) {
             `After ${text || 'start'}, the leading choice is ${label(best.token)}, ${percent(best.probability)}.`}</div>
         </div>
 
+        {runtimeOpen && <Runtime model={model} prefix={prefix} mask={mask} pass={pass} elapsed={elapsed}
+          ranking={result?.ranking} rankingError={result?.error} rankingActive={lesson === 0 && !!prefix}
+          close={() => { setRuntimeOpen(false); runtimeToggle.current?.focus(); }} />}
+
         <nav className="lessons" aria-label="Experiments">
           {lessons.map((name, i) => <button key={name} aria-pressed={lesson === i} aria-controls="experiment"
             onClick={() => setLesson(i)}>{name}</button>)}
         </nav>
         <section id="experiment" aria-label={lessons[lesson]}>
-          {lesson === 0 && <Places prefix={prefix} model={model} mask={mask} letters={prediction.letters}
+          {lesson === 0 && <Places prefix={prefix} model={model} mask={mask} result={result} letters={prediction.letters}
             follow={follow} invent={() => setLesson(3)} />}
           {lesson === 1 && <Attention prediction={prediction} mask={mask} setMask={setMask} />}
           {lesson === 2 && <Training run={run} prefix={prefix} mask={mask} pass={pass}
@@ -241,10 +257,11 @@ export function App({ run }: { run: CityModel[] }) {
               <p>Training used {count} distinct spellings from Natural Earth. We folded accents, simplified punctuation and counted each spelling once. It is an incomplete list of towns and cities, not a population ranking.</p>
               <p>Whole names checks the list. Invent names never consults it until after generation. Finding a spelling missing from this dataset does not prove it is new.</p></section>
           </div>
+          <p>Open <b>Runtime</b> to see the work behind a prediction. Try <b>S</b>, then <b>San</b>. The model still scores 28 choices for the next token, but fewer whole names need ranking. These calculations run in your browser, not on a server.</p>
           <button className="text-button" onClick={() => start.current?.focus()}>Back to the model ↑</button>
         </details>
       </main>
-      <footer className="wrap">
+      <footer className={layout}>
         <span>Runs in your browser. Your input stays here.</span>
         <a href="https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-populated-places/">Natural Earth data</a>
         <a href="https://github.com/vineeththomasalex/city-letters">Source on GitHub ↗</a>

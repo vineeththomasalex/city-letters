@@ -28,7 +28,23 @@ typography:
   measurement:
     fontFamily: "Cascadia Mono, SFMono-Regular, Consolas, monospace"
     fontSize: "1rem"
+  inspector-heading:
+    fontFamily: "Segoe UI Variable, system-ui, sans-serif"
+    fontSize: "1.36rem"
+  inspector-section:
+    fontFamily: "Segoe UI Variable, system-ui, sans-serif"
+    fontSize: ".98rem"
+  inspector-label:
+    fontFamily: "Segoe UI Variable, system-ui, sans-serif"
+    fontSize: ".9rem"
+  inspector-measurement:
+    fontFamily: "Cascadia Mono, SFMono-Regular, Consolas, monospace"
+    fontSize: ".88rem"
+  inspector-note:
+    fontFamily: "Segoe UI Variable, system-ui, sans-serif"
+    fontSize: ".825rem"
 rounded:
+  token: "4px"
   control: "7px"
   field: "14px"
 spacing:
@@ -71,6 +87,9 @@ and monospace for tokens, probabilities and score effects.
 Center the work area at a maximum of 1112px. Below 760px, move the input above
 the branches and stack the explanation above the interactive experiment.
 Keep all five branches visible and leave the full vocabulary expandable.
+When Runtime is open on screens at least 1280px wide, reserve a sticky
+right column for the inspector. On smaller screens, the inspector sits
+between the branches and lessons, never on top of the controls.
 
 ## Elevation & Depth
 
@@ -87,6 +106,10 @@ Align curves with button centers, not the baselines of their labels.
 Branch buttons include the station, a proportional bar and the numeric
 chance. The full row is actionable. The training slider controls every
 lesson. Temperature is deliberately local to sampling.
+
+The inspector keeps model timings, weight sizes and device signals separate.
+Use a text state for unavailable measurements, never a zero or a guessed
+CPU gauge.
 
 ## Do's and Don'ts
 

@@ -21,6 +21,26 @@ character language model trained from scratch in TypeScript.
 - **Invent names:** Change temperature while holding the random draws fixed.
   Sampling can produce names outside the training list. Absence from the list
   does not prove that a place is fictional.
+- **Runtime:** Open the inspector and compare `S` with `San`. Each next-letter
+  prediction scores 28 choices, but the worker has many more complete names to
+  rank for the shorter prefix. Watch the context fill up and try muting heads.
+
+## Reading the runtime inspector
+
+The main thread times the current prediction. The ranking worker times scoring
+and sorting, excluding message delivery, loading weights and rendering. These
+are elapsed times, **not CPU usage**. A single prediction may be shorter than
+the browser's clock resolution. **Run speed test** warms up a separate worker
+and times 1,000 repeated predictions at the same input, training pass and
+attention settings. It measures prediction throughput, not typing or generation
+speed. Changing those settings discards the result.
+
+The optional [Compute Pressure API](https://developer.mozilla.org/en-US/docs/Web/API/Compute_Pressure_API)
+reports a broad device-wide state, not a percentage or load attributable to
+this page. Observation stops when you close the inspector. The browser can
+limit its logical processor count or withhold pressure readings entirely.
+Weight sizes describe Float32 data, not total browser memory. Nothing is sent
+to an analytics or inference service.
 
 ## How it works
 

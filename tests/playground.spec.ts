@@ -86,3 +86,78 @@ test('narrow phones retain controls and long names do not overflow the page', as
   await page.getByRole('button', { name: 'Guide' }).click();
   await expect(page.getByText('Predict, append, repeat')).toBeVisible();
 });
+
+test('runtime follows the current input and measures actual work without changing the model', async ({ page }) => {
+  const panel = page.getByRole('complementary', { name: 'Model runtime' });
+  const toggle = page.getByRole('button', { name: 'Runtime', exact: true });
+  const expected = await branches(page).allTextContents();
+  await toggle.click();
+  await expect(panel).toContainText('4 / 12 tokens');
+  await expect(panel).toContainText(/scored \d+ tokens and sorted 13 matches/);
+  await expect(panel).toContainText('15,040 B');
+  await panel.getByText('How are these times measured?').click();
+  await expect(panel.getByText(/One millisecond/)).toBeVisible();
+  await expect(panel.getByText(/without retraining/)).toBeVisible();
+  await panel.getByRole('button', { name: 'Run speed test' }).click();
+  await expect(panel.getByRole('status')).toContainText(/[\d,]+ predictions\/s/);
+  await expect(panel.getByRole('status')).not.toContainText(/Infinity|NaN/);
+  expect(await branches(page).allTextContents()).toEqual(expected);
+  await prefix(page).fill('Colonia del Sacramento');
+  await expect(panel).toContainText('12 / 12 tokens');
+  await expect(panel.getByRole('status')).toBeEmpty();
+  await page.getByRole('button', { name: 'Attention', exact: true }).click();
+  await page.getByRole('button', { name: 'Use last letter only' }).click();
+  await expect(panel).toContainText('0 / 3');
+  await expect(panel).toContainText('Idle');
+  await panel.getByRole('button', { name: 'Close runtime' }).click();
+  await expect(panel).not.toBeVisible();
+  await expect(toggle).toBeFocused();
+});
+
+test('device CPU pressure uses the latest browser signal and disconnects on close', async ({ page }) => {
+  await page.evaluate(() => {
+    class Observer {
+      notify: (readings: { state: string }[]) => void;
+      constructor(notify: Observer['notify']) { this.notify = notify; }
+      async observe(source: string) {
+        document.body.dataset.observing = source;
+        this.notify([{ state: 'nominal' }, { state: 'fair' }]);
+      }
+      disconnect() { delete document.body.dataset.observing; }
+    }
+    Object.defineProperty(window, 'PressureObserver', { value: Observer, configurable: true });
+  });
+  const toggle = page.getByRole('button', { name: 'Runtime', exact: true });
+  await toggle.click();
+  await expect(page.locator('body')).toHaveAttribute('data-observing', 'cpu');
+  await expect(page.locator('.pressure')).toHaveText('Fair');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('body')).not.toHaveAttribute('data-observing');
+  await expect(toggle).toBeFocused();
+});
+
+test('runtime remains useful on a phone without CPU access', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.evaluate(() => {
+    Object.defineProperty(window, 'PressureObserver', { value: undefined, configurable: true });
+  });
+  const toggle = page.getByRole('button', { name: 'Runtime', exact: true });
+  await toggle.click();
+  await expect(page.locator('.pressure')).toHaveText('Not supported');
+  await page.getByText('What do the CPU readings mean?').click();
+  await expect(page.getByText(/Missing or blocked readings/)).toBeVisible();
+  await expect(page.getByText(/slightly elevated demand/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Run speed test' })).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByRole('button', { name: 'Close runtime' }).click();
+  await page.evaluate(() => {
+    class Denied {
+      observe() { return Promise.reject(new DOMException('disabled', 'NotAllowedError')); }
+      disconnect() { return; }
+    }
+    Object.defineProperty(window, 'PressureObserver', { value: Denied, configurable: true });
+  });
+  await toggle.click();
+  await expect(page.locator('.pressure')).toHaveText('Blocked by policy');
+  await expect(page.getByRole('heading', { name: 'London ranks first' })).toBeVisible();
+});

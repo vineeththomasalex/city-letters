@@ -8,6 +8,10 @@ export const known = new Set(names);
 export const losses = training.losses;
 export const finalPass = losses.length;
 
+export function createModelWorker() {
+  return new Worker(new URL('./rank.worker.ts', import.meta.url), { type: 'module' });
+}
+
 export async function loadRun() {
   const response = await fetch(weightsUrl);
   if (!response.ok) throw new Error(`Unable to load weights (HTTP ${response.status}).`);
